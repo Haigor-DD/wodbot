@@ -49,7 +49,7 @@ def calculate_frame(L, H):
             pieces[str(int(H - 8))] += h
             q = h - 4
             pieces['150'] += q
-            pieces['укосины'] += 4
+            pieces['укосины'] += 2
             pieces['соединялки'] += cou
         else:
             h = int(math.ceil(L / 150) + 1)
