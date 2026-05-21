@@ -6,14 +6,19 @@ from wood import calculate_frame
 TOKEN = os.environ['BOT_TOKEN']
 bot = TeleBot(TOKEN)
 
-# {user_id: {step, L, H, frames, totals}}
+# {(chat_id, user_id): {step, L, H, frames, totals}}
 sessions = {}
 
 
-def get_session(uid):
-    if uid not in sessions:
-        sessions[uid] = _new_session()
-    return sessions[uid]
+def get_session(chat_id, user_id):
+    key = (chat_id, user_id)
+    if key not in sessions:
+        sessions[key] = _new_session()
+    return sessions[key]
+
+
+def reset_session(chat_id, user_id):
+    sessions[(chat_id, user_id)] = _new_session()
 
 
 def _new_session():
@@ -41,10 +46,11 @@ def _pieces_text(pieces, quantity=1):
 
 @bot.message_handler(commands=['start', 'new'])
 def cmd_start(msg):
-    uid = msg.from_user.id
-    sessions[uid] = _new_session()
+    chat_id = msg.chat.id
+    user_id = msg.from_user.id
+    reset_session(chat_id, user_id)
     bot.send_message(
-        uid,
+        chat_id,
         '🪵 *Расчёт рамы из бруска*\n\n'
         'Введи длину рамы в метрах\n'
         '_Пример: `3` или `2,5`_',
@@ -54,25 +60,26 @@ def cmd_start(msg):
 
 @bot.message_handler(func=lambda m: True)
 def handle_text(msg):
-    uid = msg.from_user.id
-    s = get_session(uid)
+    chat_id = msg.chat.id
+    user_id = msg.from_user.id
+    s = get_session(chat_id, user_id)
     text = msg.text.strip().replace(',', '.')
 
     if s['step'] == 'length':
         try:
             s['L'] = float(text) * 100
             s['step'] = 'height'
-            bot.send_message(uid, 'Введи высоту рамы в метрах:')
+            bot.send_message(chat_id, 'Введи высоту рамы в метрах:')
         except ValueError:
-            bot.send_message(uid, '❌ Введи число, например: `3` или `2,5`', parse_mode='Markdown')
+            bot.send_message(chat_id, '❌ Введи число, например: `3` или `2,5`', parse_mode='Markdown')
 
     elif s['step'] == 'height':
         try:
             s['H'] = float(text) * 100
             s['step'] = 'quantity'
-            bot.send_message(uid, 'Сколько таких рам?')
+            bot.send_message(chat_id, 'Сколько таких рам?')
         except ValueError:
-            bot.send_message(uid, '❌ Введи число, например: `2` или `2,5`', parse_mode='Markdown')
+            bot.send_message(chat_id, '❌ Введи число, например: `2` или `2,5`', parse_mode='Markdown')
 
     elif s['step'] == 'quantity':
         try:
@@ -94,36 +101,34 @@ def handle_text(msg):
             s['frames'].append((L_m, H_m, N))
             s['step'] = 'length'
 
-            bot.send_message(uid, text_out, parse_mode='Markdown', reply_markup=_more_keyboard())
+            bot.send_message(chat_id, text_out, parse_mode='Markdown', reply_markup=_more_keyboard())
 
         except ValueError:
-            bot.send_message(uid, '❌ Введи целое число больше 0, например: `2`', parse_mode='Markdown')
-
-    else:
-        bot.send_message(uid, 'Напиши /new чтобы начать новый расчёт.')
+            bot.send_message(chat_id, '❌ Введи целое число больше 0, например: `2`', parse_mode='Markdown')
 
 
 @bot.callback_query_handler(func=lambda c: True)
 def handle_callback(call):
-    uid = call.from_user.id
-    s = get_session(uid)
+    chat_id = call.message.chat.id
+    user_id = call.from_user.id
+    s = get_session(chat_id, user_id)
     bot.answer_callback_query(call.id)
 
     if call.data == 'add':
         s['step'] = 'length'
-        bot.send_message(uid, 'Введи длину следующей рамы в метрах:')
+        bot.send_message(chat_id, 'Введи длину следующей рамы в метрах:')
 
     elif call.data == 'total':
         if not s['totals']:
-            bot.send_message(uid, 'Нет данных для итога.')
+            bot.send_message(chat_id, 'Нет данных для итога.')
             return
 
         lines = ['📋 *ИТОГО ПО ВСЕМ РАМАМ:*\n']
         lines.append(_pieces_text(s['totals']))
         lines.append('\n/new — начать новый расчёт')
 
-        bot.send_message(uid, '\n'.join(lines), parse_mode='Markdown')
-        sessions[uid] = _new_session()
+        bot.send_message(chat_id, '\n'.join(lines), parse_mode='Markdown')
+        reset_session(chat_id, user_id)
 
 
 if __name__ == '__main__':
